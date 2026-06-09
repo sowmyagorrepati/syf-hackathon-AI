@@ -1,5 +1,6 @@
 import streamlit as st
 import pandas as pd
+import base64
 from datetime import datetime
 import sys
 
@@ -135,6 +136,28 @@ def render_custom_css():
         color: #ffffff;
     }}
 
+    .download-link {{
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 42px;
+        padding: 0.5rem 0.75rem;
+        border-radius: 8px;
+        border: 1px solid var(--brand);
+        background: var(--brand);
+        color: #ffffff !important;
+        font-weight: 800;
+        text-decoration: none !important;
+        box-sizing: border-box;
+    }}
+
+    .download-link:hover {{
+        background: var(--brand-dark);
+        border-color: var(--brand-dark);
+        color: #ffffff !important;
+    }}
+
     .stSidebar {{
         background: #ffffff;
         border-right: 1px solid var(--brand-border);
@@ -250,6 +273,8 @@ def initialize_session_state():
         st.session_state['analyzer'] = None
     if 'view_batch_id' not in st.session_state:
         st.session_state['view_batch_id'] = None
+    if 'last_analysis_export' not in st.session_state:
+        st.session_state['last_analysis_export'] = None
 
 @st.cache_resource(show_spinner=False)
 def get_analyzer():
@@ -262,6 +287,22 @@ def find_call_id_column(df: pd.DataFrame):
         if normalized in {"call_id", "callid", "id"}:
             return column
     return None
+
+def render_download_link(label, data, file_name, mime):
+    if isinstance(data, str):
+        data = data.encode("utf-8")
+
+    encoded_data = base64.b64encode(data).decode("utf-8")
+    st.markdown(
+        f"""
+        <a class="download-link"
+           href="data:{mime};base64,{encoded_data}"
+           download="{file_name}">
+            {label}
+        </a>
+        """,
+        unsafe_allow_html=True
+    )
 
 def show_upload_page():
     """Show upload and analysis page"""
@@ -442,6 +483,43 @@ def show_upload_page():
                 original_df.iloc[valid_row_indices].reset_index(drop=True),
                 call_id_col
             )
+        elif st.session_state.get("last_analysis_export"):
+            render_saved_export_buttons()
+
+def render_saved_export_buttons():
+    """Render download buttons for the last completed analysis after reruns."""
+    export = st.session_state.get("last_analysis_export")
+
+    if not export:
+        return
+
+    st.divider()
+    st.markdown(
+        f"""
+        <h3 style="color:{TEXT_COLOR}; text-align:center;">
+            Download Last Analysis
+        </h3>
+        """,
+        unsafe_allow_html=True
+    )
+
+    button_left, button1, button2, button_right = st.columns([1, 2, 2, 1])
+
+    with button1:
+        render_download_link(
+            "Download Excel",
+            export["excel_data"],
+            f"analysis_report_{export['batch_id']}.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+
+    with button2:
+        render_download_link(
+            "Download CSV",
+            export["csv_data"],
+            f"analysis_report_{export['batch_id']}.csv",
+            "text/csv"
+        )
 
 def analyze_transcripts(
     filename: str,
@@ -601,6 +679,87 @@ def analyze_transcripts(
 
         st.divider()
 
+        analysis_df = pd.DataFrame(results)
+        analysis_df = analysis_df.rename(
+            columns={
+                "category": "Intent Category",
+                "call_type": "Call Type",
+                "root_cause": "Root Cause",
+                "sentiment": "Sentiment",
+                "summary": "Summary",
+                "confidence_score": "Confidence %",
+                "review_required": "Review Required"
+            }
+        )
+
+        export_df = pd.concat(
+            [
+                original_df.reset_index(drop=True),
+                analysis_df[
+                    [
+                        "Intent Category",
+                        "Call Type",
+                        "Root Cause",
+                        "Sentiment",
+                        "Summary",
+                        "Confidence %",
+                        "Review Required"
+                    ]
+                ].reset_index(drop=True)
+            ],
+            axis=1
+        )
+
+        excel_data = export_to_excel(export_df)
+        csv_data = export_df.to_csv(index=False)
+
+        if not excel_data:
+            st.error("Excel export failed. Please check that openpyxl is installed.")
+            return
+
+        st.session_state["last_analysis_export"] = {
+            "batch_id": batch_id,
+            "excel_data": excel_data,
+            "csv_data": csv_data
+        }
+
+        st.markdown(
+            f"""
+            <h3 style="color:{TEXT_COLOR}; text-align:center;">
+                Download Report
+            </h3>
+            """,
+            unsafe_allow_html=True
+        )
+
+        top_button_left, top_button1, top_button2, top_button3, top_button_right = st.columns([1, 2, 2, 2, 1])
+
+        with top_button1:
+            render_download_link(
+                "Download Excel",
+                excel_data,
+                f"analysis_report_{batch_id}.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            )
+
+        with top_button2:
+            render_download_link(
+                "Download CSV",
+                csv_data,
+                f"analysis_report_{batch_id}.csv",
+                "text/csv"
+            )
+
+        with top_button3:
+            if st.button(
+                "Go To Dashboard",
+                use_container_width=True
+            ):
+                st.session_state["page"] = "dashboard"
+                st.rerun()
+
+        st.divider()
+
         st.markdown(
             f"""
             <h3 style="color:{TEXT_COLOR}; text-align:center;">
@@ -623,6 +782,7 @@ def analyze_transcripts(
             )
 
         st.markdown("<br>", unsafe_allow_html=True)
+        return
 
         analysis_df = pd.DataFrame(results)
 
@@ -658,6 +818,17 @@ def analyze_transcripts(
         )
 
         excel_data = export_to_excel(export_df)
+        csv_data = export_df.to_csv(index=False)
+
+        if not excel_data:
+            st.error("Excel export failed. Please check that openpyxl is installed.")
+            return
+
+        st.session_state["last_analysis_export"] = {
+            "batch_id": batch_id,
+            "excel_data": excel_data,
+            "csv_data": csv_data
+        }
 
         button_left, button1, button2, button3, button_right = st.columns([1, 2, 2, 2, 1])
 
@@ -676,7 +847,7 @@ def analyze_transcripts(
 
             st.download_button(
                 label="📥 Download CSV",
-                data=export_df.to_csv(index=False),
+                data=csv_data,
                 file_name=f"analysis_report_{batch_id}.csv",
                 mime="text/csv",
                 use_container_width=True,
