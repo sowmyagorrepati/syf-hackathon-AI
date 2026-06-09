@@ -273,7 +273,7 @@ def show_upload_page():
     
     st.markdown(f"""
     <p class="page-subtitle">
-    Upload customer call transcripts in CSV, XLSX, or TXT format for AI-powered analysis.
+    Upload customer call transcripts in CSV, XLSX, or TXT format for semantic AI analysis.
     </p>
     """, unsafe_allow_html=True)
     
@@ -708,7 +708,7 @@ def main():
         
         st.markdown(f"""
         <p style="color: #666; font-size: 14px; margin-bottom: 20px;">
-        AI-Powered Customer Conversation Analytics Platform
+        Semantic Customer Conversation Analytics Platform
         </p>
         """, unsafe_allow_html=True)
         
@@ -735,10 +735,11 @@ def main():
         st.markdown(f"""
         <p style="color: #999; font-size: 12px; margin-top: 30px;">
         <strong>Models:</strong><br>
-        • Intent: Fast keyword classifier<br>
-        • Sentiment: Fast keyword scorer<br>
+        • Intent: MiniLM semantic similarity<br>
+        • Sentiment: FinBERT with scorer fallback<br>
+        • Root cause: MiniLM semantic matching<br>
         • Summary: Extractive summary<br>
-        • Embeddings: loaded only for clustering
+        • Clustering: semantic embeddings with TF-IDF fallback
         </p>
         """, unsafe_allow_html=True)
     

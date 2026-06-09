@@ -8,6 +8,11 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from database import get_all_transcripts, get_transcripts_by_filename, get_unique_filenames
 from collections import Counter
 
+try:
+    from analyzer import CallAnalyzer
+except Exception:
+    CallAnalyzer = None
+
 PRIMARY_COLOR = "#2596be"
 TEXT_COLOR = "#2596be"
 
@@ -73,25 +78,36 @@ def extract_word_patterns(transcripts: list) -> dict:
     return dict(words.most_common(20))
 
 def identify_complaint_clusters(transcripts: list, n_clusters: int = 5) -> list:
-    """Identify complaint clusters using embeddings"""
+    """Identify complaint clusters using semantic embeddings with TF-IDF fallback."""
     if len(transcripts) < n_clusters:
         n_clusters = len(transcripts)
     
     try:
         sample_transcripts = [t[:1000] for t in transcripts[:100]]
-        vectorizer = TfidfVectorizer(
-            max_features=500,
-            min_df=1,
-            max_df=0.95,
-            stop_words="english"
-        )
-        embeddings = vectorizer.fit_transform(sample_transcripts)
+
+        vectors = None
+
+        if CallAnalyzer is not None:
+            try:
+                analyzer = CallAnalyzer(use_semantic_intent=True)
+                vectors = analyzer.get_embeddings_batch(sample_transcripts)
+            except Exception as e:
+                print(f"Semantic clustering fallback: {e}")
+
+        if vectors is None:
+            vectorizer = TfidfVectorizer(
+                max_features=500,
+                min_df=1,
+                max_df=0.95,
+                stop_words="english"
+            )
+            vectors = vectorizer.fit_transform(sample_transcripts)
         
-        if embeddings.shape[0] < n_clusters:
+        if vectors.shape[0] < n_clusters:
             return []
         
         kmeans = KMeans(n_clusters=n_clusters, random_state=42, n_init=10)
-        kmeans.fit(embeddings)
+        kmeans.fit(vectors)
         
         clusters = {}
         for idx, label in enumerate(kmeans.labels_):
@@ -195,7 +211,7 @@ def show_pattern_discovery():
     tab1, tab2, tab3, tab4, tab5 = st.tabs([
         "🔑 Keywords",
         "📝 Phrases",
-        "📊 Clusters",
+        "📊 Semantic Clusters",
         "⚠️ Risk Signals",
         "🆕 New Categories"
     ])
@@ -282,7 +298,7 @@ def show_pattern_discovery():
     
     with tab3:
         st.markdown(f"""
-        <h3 style="color: {TEXT_COLOR};">Complaint Clusters</h3>
+        <h3 style="color: {TEXT_COLOR};">Semantic Complaint Clusters</h3>
         """, unsafe_allow_html=True)
         
         with st.spinner("🔄 Clustering transcripts..."):
@@ -298,7 +314,7 @@ def show_pattern_discovery():
                 df_clusters,
                 x='Cluster',
                 y='Size',
-                title="Complaint Clusters",
+                title="Semantic Complaint Clusters",
                 color_discrete_sequence=[PRIMARY_COLOR],
                 labels={'Size': 'Number of Transcripts'}
             )
@@ -321,7 +337,7 @@ def show_pattern_discovery():
             st.markdown(f"""
             <div class="insight-box">
                 <p><strong>💡 Business Insight:</strong></p>
-                <p>These clusters represent distinct groups of similar customer issues. 
+                <p>These clusters represent groups of semantically similar customer issues. 
                 Each cluster may require different handling strategies or resolutions.</p>
             </div>
             """, unsafe_allow_html=True)
